@@ -33,3 +33,6 @@ dist_archives/
 
 # Local tool configuration
 .claude/
+
+# Launcher logs
+logs/
