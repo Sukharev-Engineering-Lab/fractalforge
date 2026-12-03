@@ -215,6 +215,10 @@ def test_cancellation_and_timeout():
     with pytest.raises(Cancelled):
         compute_field(FractalParams(fractal="mandelbrot"), 64, 64, tok)
     t2 = CancelToken(timeout_s=1e-9)
+    import time
+    t_end = time.monotonic()
+    while time.monotonic() <= t_end:  # Windows clock ticks every ~15 ms: make sure the deadline has passed
+        pass
     with pytest.raises(Cancelled):
         compute_field(FractalParams(fractal="lyapunov", center_x=3.4, center_y=3.4, span=1.2), 64, 64, t2,
                       use_fast=False)

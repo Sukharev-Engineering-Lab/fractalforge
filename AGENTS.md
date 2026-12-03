@@ -1,11 +1,11 @@
 # Инструкции для ИИ-агентов
 
 ## Контекст
-FractalForge — научно-образовательное приложение (FastAPI + NumPy/Numba + React/TypeScript). Читайте `ARCHITECTURE.md`, `docs/MATHEMATICS.md`, `docs/RESEARCH.md`, `PROJECT_STATUS.md`, `HANDOFF.md`.
+FractalForge — научно-образовательное приложение (FastAPI + NumPy/Numba + React/TypeScript). Читайте `ARCHITECTURE.md`, `docs/INVERSE_FRACTAL_DESIGN.md`, `docs/SCIENTIFIC_VALIDATION.md`, `docs/MATHEMATICS.md`, `docs/RESEARCH.md`, `PROJECT_STATUS.md`, `HANDOFF.md`.
 
 ## Правила
 1. Не заявлять непроверенные возможности; численные оценки — это оценки (ДИ, предупреждения).
-2. Математика — только в `backend/`; фронтенд не вычисляет фракталы (исключение: WebGL-визуализация 3D по тем же формулам).
+2. Эталонная математика — в `backend/`. Фронтенд считает только на GPU (WebGL 3D и 2D-режим «GPU»), по тем же соглашениям, и сверяется с сервером (`components/gpu2d/validate.ts`); экспорт и исследования всегда идут через сервер.
 3. Пользовательский ввод формул никогда не исполняется через `eval`/`exec`/`new Function`.
 4. Новые параметры добавлять в `core/registry.py`, `api/schemas.py`, `frontend/src/api/types.ts` одновременно.
 5. Все строки UI — через `t()` с парой `[ru, en]` в `frontend/src/lib/i18n/ns/*.ts`.

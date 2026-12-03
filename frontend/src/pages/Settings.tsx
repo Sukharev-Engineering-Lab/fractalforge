@@ -168,7 +168,7 @@ export default function Settings() {
 
           <Panel title={t('set.engine')} actions={<IconButton icon={RefreshCw} label={t('app.retry')} onClick={() => void loadCatalog()} className="h-6 w-6" size={12} />}>
             {catalogError ? <Note tone="err">{t('app.backendDown')} {catalogError}</Note> : null}
-            <KeyValue label={t('set.appVersion')} value="1.0.0" />
+            <KeyValue label={t('set.appVersion')} value="1.0.0-rc.1" />
             <KeyValue label={t('set.serverVersion')} value={health?.version ?? '—'} />
             <KeyValue label={t('set.engineId')} value={health?.engine ?? catalog?.engine ?? '—'} />
             <KeyValue label="JIT" value={health ? (
@@ -193,7 +193,7 @@ export default function Settings() {
               <FFLogo size={40} />
               <div className="min-w-0 space-y-1.5">
                 <div>
-                  <div className="text-[13px] font-semibold text-ff-ink">FractalForge 1.0.0</div>
+                  <div className="text-[13px] font-semibold text-ff-ink">FractalForge 1.0.0-rc.1</div>
                   <div className="text-[10.5px] text-ff-mute">{t('app.subtitle')} · Sukharev Engineering Lab</div>
                 </div>
                 <p className="text-[11px] leading-relaxed text-ff-dim">{t('set.aboutText')}</p>

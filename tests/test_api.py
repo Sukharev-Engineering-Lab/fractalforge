@@ -4,6 +4,8 @@ import json
 import time
 import zipfile
 
+from backend import __version__
+
 import numpy as np
 import pytest
 from PIL import Image
@@ -26,7 +28,7 @@ def wait_job(client, job_id, timeout=120):
 
 def test_health_and_catalog(client):
     h = client.get("/api/health").json()
-    assert h["status"] == "ok" and h["version"] == "1.0.0"
+    assert h["status"] == "ok" and h["version"] == __version__
     c = client.get("/api/catalog").json()
     ids = {f["id"] for f in c["fractals"]}
     for required in ("mandelbrot", "julia", "burningship", "multibrot", "tricorn", "newton", "sierpinski", "koch",

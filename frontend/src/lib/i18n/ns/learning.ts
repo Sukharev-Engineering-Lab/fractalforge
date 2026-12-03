@@ -96,7 +96,7 @@ const learning: Dict = {
   'learn.prec.ratio': ['Δ / (ε·|c|)', 'Δ / (ε·|c|)'],
   'learn.prec.okNote': ['Размер пикселя намного больше шага представимых чисел — координаты соседних пикселей различимы.', 'The pixel size is much larger than the spacing of representable numbers — neighbouring pixels have distinct coordinates.'],
   'learn.prec.limitNote': ['Пиксель сравним с шагом чисел float64: соседние пиксели получают одинаковые координаты, изображение распадается на блоки. Это не свойство фрактала, а ограничение арифметики.', 'The pixel is comparable to the float64 spacing: neighbouring pixels get identical coordinates and the image breaks into blocks. This is a limitation of the arithmetic, not a property of the fractal.'],
-  'learn.prec.note': ['Глубокие увеличения требуют произвольной точности или метода возмущений; в FractalForge 1.0 они не реализованы.', 'Deeper zooms require arbitrary precision or perturbation methods; they are not implemented in FractalForge 1.0.'],
+  'learn.prec.note': ['Глубже нужна повышенная точность. В Studio для Мандельброта и Жюлиа включается метод возмущений: опорная орбита считается точно, а отклонения пикселей — в float64 (проверено до span 10⁻²⁹⁰).', 'Deeper zooms need higher precision. For Mandelbrot and Julia, Studio switches to perturbation: the reference orbit is exact and pixel deviations use float64 (verified down to span 1e-290).'],
 
   'learn.ex.title': ['Четыре способа построить фрактал', 'Four ways to build a fractal'],
   'learn.ex.escape': ['Итерация отображения', 'Iterated map'],
