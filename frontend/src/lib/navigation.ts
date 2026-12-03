@@ -1,5 +1,5 @@
 import {
-  Box, Clapperboard, Compass, GraduationCap, Images, LayoutDashboard, Microscope, Palette, Settings, Sigma, Sparkles,
+  Box, Clapperboard, Compass, GraduationCap, Images, LayoutDashboard, Microscope, Palette, ScanSearch, Settings, Sigma, Sparkles,
   type LucideIcon
 } from 'lucide-react';
 
@@ -12,6 +12,7 @@ export const WORKSPACES: Workspace[] = [
   { path: '/formula', key: 'nav.formula', icon: Sigma },
   { path: '/research', key: 'nav.research', icon: Microscope },
   { path: '/discovery', key: 'nav.discovery', icon: Compass },
+  { path: '/inverse', key: 'nav.inverse', icon: ScanSearch },
   { path: '/animation', key: 'nav.animation', icon: Clapperboard },
   { path: '/palette', key: 'nav.palette', icon: Palette },
   { path: '/gallery', key: 'nav.gallery', icon: Images },

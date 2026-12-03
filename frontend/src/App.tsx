@@ -9,6 +9,7 @@ const Studio3D = lazy(() => import('./pages/Studio3D'));
 const FormulaLab = lazy(() => import('./pages/FormulaLab'));
 const Research = lazy(() => import('./pages/Research'));
 const Discovery = lazy(() => import('./pages/Discovery'));
+const Inverse = lazy(() => import('./pages/Inverse'));
 const Animation = lazy(() => import('./pages/Animation'));
 const PaletteStudio = lazy(() => import('./pages/PaletteStudio'));
 const Gallery = lazy(() => import('./pages/Gallery'));
@@ -32,6 +33,7 @@ export default function App() {
               <Route path="formula" element={<FormulaLab />} />
               <Route path="research" element={<Research />} />
               <Route path="discovery" element={<Discovery />} />
+              <Route path="inverse" element={<Inverse />} />
               <Route path="animation" element={<Animation />} />
               <Route path="palette" element={<PaletteStudio />} />
               <Route path="gallery" element={<Gallery />} />
