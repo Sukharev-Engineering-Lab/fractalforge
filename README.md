@@ -1,2 +1,54 @@
-# fractalforge
-Interactive fractal research studio for mathematical visualization, formula exploration and analysis. Technical development by Alexander Sukharev.
+# FractalForge 1.0.0
+
+Научно-образовательная среда для генерации, визуализации и исследования фрактальных структур.
+Sukharev Engineering Lab. Участники проекта: Александр Сухарев, Никита Дронов.
+
+![Fractal Studio](docs/screenshots/03_studio_julia.jpg)
+
+## Возможности
+- **Fractal Studio** — 16 семейств 2D: Мандельброт, Жюлиа, Burning Ship, Multibrot, Multi-Julia, Tricorn, Phoenix, Ньютон, Ляпунов, треугольник и ковёр Серпинского, пыль Кантора, снежинка Коха, кривая дракона, папоротник Барнсли, пользовательская формула. Масштаб колесом относительно курсора, перетаскивание, прогрессивная отрисовка с отменой устаревших запросов, undo/redo, закладки, полноэкранный режим, оси и координаты.
+- **3D Studio** — Mandelbulb и губка Менгера: ray marching в WebGL2/WebGL1, освещение, AO, мягкие тени, палитры; резервный CPU-рендер на сервере.
+- **Formula Lab** — безопасный язык формул (AST-интерпретатор, без `eval`), подсветка ошибки с позицией, анализ выражения, библиотека примеров и сохранённых формул.
+- **Research Lab** — box-counting (множество / граница / дополнение / изображение), регрессия, R², 95 % ДИ, лог-лог графики, эталонная валидация, исследования разрешения и чувствительности, сравнение, CSV/JSON, проверка воспроизводимости.
+- **Discovery** — воспроизводимый поиск (seed) по измеримым критериям: энтропия, плотность границ, сложность, разнообразие, размерность; сравнение random vs evolution при равном бюджете.
+- **Animation Studio** — ключевые кадры, интерполяция с easing (масштаб — геометрически), временная шкала, предпросмотр, экспорт ZIP (PNG-кадры), GIF, MP4 (при наличии FFmpeg).
+- **Palette Studio**, **Gallery** (24 пресета + пользовательская библиотека), **Learning Center** (10 тем с интерактивными примерами на реальном ядре), **Settings**; интерфейс на русском и английском.
+- **Проекты** — `fractalforge.project.v2`, автосохранение, импорт/экспорт JSON, миграция форматов MVP и прототипа Base44.
+- **Экспорт** — PNG (с параметрами в метаданных), JPEG, WebP до 8192×8192 с суперсэмплингом (по полосам), CSV, JSON.
+
+## Быстрый старт (Windows PowerShell)
+Требуется Python 3.11–3.13 и Node.js ≥ 20.
+```powershell
+py -3.12 -m venv .venv
+```
+```powershell
+.\.venv\Scripts\python -m pip install -r requirements.txt
+```
+```powershell
+npm --prefix frontend install
+```
+```powershell
+npm --prefix frontend run build
+```
+```powershell
+.\.venv\Scripts\python -m uvicorn backend.main:app --port 8000
+```
+Откройте http://localhost:8000. Первый запуск компилирует JIT-ядра (≈ 20–30 с). Режим разработки и подробности — [docs/DEVELOPER_GUIDE.md](docs/DEVELOPER_GUIDE.md).
+
+## Проверка
+```powershell
+.\.venv\Scripts\python -m pytest -q
+```
+```powershell
+npm --prefix frontend test
+```
+Результаты и методика — [docs/TESTING.md](docs/TESTING.md).
+
+## Документация
+[Руководство пользователя](docs/USER_GUIDE.md) · [Архитектура](ARCHITECTURE.md) · [Математика](docs/MATHEMATICS.md) · [Исследования](docs/RESEARCH.md) · [Разработчику](docs/DEVELOPER_GUIDE.md) · [Тестирование](docs/TESTING.md) · [Статус](PROJECT_STATUS.md) · [План](ROADMAP.md) · [Передача работы](HANDOFF.md) · [Изменения](CHANGELOG.md)
+
+## Честные ограничения
+Оценки размерности — численные оценки на конечном растре, а не точные значения. Глубина масштабирования ограничена точностью float64 (≈ 10¹³). 2D-вычисления выполняются на CPU (Numba JIT или NumPy); GPU используется только в 3D Studio. Discovery выдаёт кандидатов для изучения, а не доказательства открытий. Подробно — [PROJECT_STATUS.md](PROJECT_STATUS.md).
+
+## Авторство
+Техническая разработка — Александр Сухарев с использованием ИИ-инструментов; визуальная концепция основана на утверждённом дизайне Base44. Вклад участников фиксируется по фактической работе.
