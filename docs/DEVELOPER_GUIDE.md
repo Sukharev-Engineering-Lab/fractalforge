@@ -10,6 +10,12 @@ py -3.12 -m venv .venv
 cd frontend; npm install; cd ..
 ```
 
+## Запуск одной командой
+`START_FRACTALFORGE.cmd` / `./start.sh` вызывают `scripts/ffctl.py start` (только стандартная библиотека):
+создаёт `.venv`, ставит зависимости при изменении `requirements.txt`, собирает `frontend/dist`, если его нет,
+запускает uvicorn в фоне (PID в `data/server.json`, журнал в `logs/server.log`), ждёт `/api/health` и
+открывает браузер. Параметры: `--port`, `--no-browser`, `--rebuild`. `ffctl.py stop|status|test [--quick]`.
+
 ## Запуск в режиме разработки
 ```powershell
 .\.venv\Scripts\python -m uvicorn backend.main:app --port 8000
@@ -17,7 +23,7 @@ cd frontend; npm install; cd ..
 ```powershell
 npm --prefix frontend run dev
 ```
-Откройте http://localhost:5173 (Vite проксирует `/api` на порт 8000). Первый запуск компилирует JIT-ядра (≈ 20–30 с, фоновый прогрев при старте сервера).
+Откройте http://localhost:5173 (Vite проксирует `/api` на порт 8000; другой порт API — переменная `FF_API_PORT`, порт Vite — `FF_UI_PORT`). Первый запуск компилирует JIT-ядра (≈ 20–30 с, фоновый прогрев при старте сервера).
 
 ## Production
 ```powershell
@@ -30,21 +36,24 @@ npm --prefix frontend run build
 ```
 backend/
   core/        viewport.py escape.py jit.py newton.py lyapunov.py geometric.py mandelbulb.py
-               registry.py compute.py field.py cancel.py
-  formula/     parser.py evaluator.py __init__.py (примеры)
+               registry.py compute.py field.py cancel.py perturb.py (глубокое масштабирование)
+  formula/     parser.py evaluator.py compiler.py (JIT из AST) bench.py __init__.py (примеры)
+  inverse/     masks.py metrics.py families.py objective.py search.py discovery.py benchmark.py store.py
   render/      palettes.py colorize.py pipeline.py
-  research/    boxcount.py experiments.py references.py
+  research/    boxcount.py experiments.py references.py batch.py store.py studies.py
   discovery/   metrics.py search.py
   animation/   timeline.py
   storage/     projects.py
-  api/         schemas.py routes.py
+  api/         schemas.py routes.py routes_inverse.py routes_gpu.py routes_research_batch.py
   jobs.py config.py main.py engine.py (совместимость с MVP)
 frontend/src/
   api/         client.ts types.ts           — контракт с backend
   lib/         store.tsx view.ts defaults.ts palettes.ts navigation.ts i18n/
   components/  ui.tsx FractalCanvas.tsx Thumb.tsx ExportDialog.tsx ProjectDialogs.tsx shell/ + папки по разделам
   pages/       по одной странице на рабочее пространство
-tests/         pytest (ядро, формулы, исследования, discovery, хранение, рендер, API)
+tests/         pytest (ядро, deep zoom, формулы и JIT, обратный поиск, исследования, пакетный анализ, discovery,
+               хранение, рендер, GPU API, API)
+scripts/       ffctl.py (запуск), measure_performance.py, run_discovery_study.py
 ```
 
 ## Как добавить семейство фракталов
@@ -70,7 +79,21 @@ tests/         pytest (ядро, формулы, исследования, disco
 Миграции: `fractalforge.project.v1` (MVP) и экспорт прототипа Base44 (`{view, paletteId}`) преобразуются при загрузке; неизвестная версия → понятная ошибка 422.
 
 ## API
-Полная схема: http://localhost:8000/docs (OpenAPI). Основные маршруты: `/api/health`, `/api/catalog`, `/api/render`, `/api/orbit`, `/api/formula/validate`, `/api/render3d`, `/api/research/{measure,image,validation,csv,jobs}`, `/api/discovery/jobs`, `/api/animation/{frame,state,jobs}`, `/api/export/image`, `/api/jobs/{id}[/cancel|/file]`, `/api/projects[...]`, `/api/autosave`, `/api/library/{collection}`. Совместимость с MVP: поля `model`, `c_real`, `c_imag`, маршрут `/api/research/box-counting`.
+Полная схема: http://localhost:8000/docs (OpenAPI). Основные маршруты: `/api/health`, `/api/catalog`, `/api/render`, `/api/orbit`, `/api/formula/validate`, `/api/render3d`, `/api/research/{measure,image,validation,csv,jobs}`, `/api/discovery/jobs`, `/api/animation/{frame,state,jobs}`, `/api/export/image`, `/api/jobs/{id}[/cancel|/file]`, `/api/projects[...]`, `/api/autosave`, `/api/library/{collection}`, `/api/inverse/...` (`docs/INVERSE_API_CONTRACT.md`), `/api/gpu/{info,lut,field}`, `/api/research/batch`, `/api/research/studies[...]`. Совместимость с MVP: поля `model`, `c_real`, `c_imag`, маршрут `/api/research/box-counting`.
+
+## Научные прогоны
+```
+python -m backend.inverse.benchmark --method multilevel --out docs/data/inverse_benchmark_multilevel.json
+python scripts/run_discovery_study.py
+python -m backend.research.studies --out docs/data/research_study.json
+python -m backend.formula.bench
+python scripts/measure_performance.py --port 8000 --pid <PID сервера>
+```
+
+## Как добавить шаблон в обратный поиск
+Добавьте запись в `backend/inverse/families.py` (`fixed` — постоянные параметры, `params` — свободные с
+границами, `complexity`); для шаблонов на формулах параметр `a` передаётся через `a_re`/`a_im`.
+Добавьте тест восстановления в `tests/test_inverse.py`.
 
 ## Переменные окружения
-`FRACTALFORGE_DATA`, `FF_DISABLE_JIT`, `FF_MAX_RENDER_PIXELS`, `FF_MAX_EXPORT_PIXELS`, `FF_MAX_SIDE`, `FF_MAX_ITER`, `FF_MAX_WORK`, `FF_REQUEST_TIMEOUT`, `FF_MAX_JOBS`, `FF_MAX_UPLOAD`, `FF_MAX_UPLOAD_PIXELS`, `FF_MAX_3D_PIXELS`, `FF_MAX_FRAMES`, `FF_CACHE_BYTES`.
+`FF_PORT` (порт для ffctl), `FRACTALFORGE_DATA`, `FF_DISABLE_JIT`, `FF_MAX_RENDER_PIXELS`, `FF_MAX_EXPORT_PIXELS`, `FF_MAX_SIDE`, `FF_MAX_ITER`, `FF_MAX_WORK`, `FF_REQUEST_TIMEOUT`, `FF_MAX_JOBS`, `FF_MAX_UPLOAD`, `FF_MAX_UPLOAD_PIXELS`, `FF_MAX_3D_PIXELS`, `FF_MAX_FRAMES`, `FF_CACHE_BYTES`.
