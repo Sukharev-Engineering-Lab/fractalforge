@@ -52,6 +52,11 @@ def timed(fn, n: int = 3) -> dict:
 
 def rss_mb(pid: int) -> float | None:
     if os.name == "nt":
+        # the venv python.exe is a launcher: measure its child (the real interpreter) when there is one
+        q = (f"(Get-CimInstance Win32_Process -Filter 'ParentProcessId={pid}' | Select-Object -First 1).ProcessId")
+        child = subprocess.run(["powershell", "-NoProfile", "-Command", q], capture_output=True).stdout.strip()
+        if child.isdigit():
+            pid = int(child)
         out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], capture_output=True).stdout
         try:
             field = out.split(b'","')[4]
