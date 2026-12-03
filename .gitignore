@@ -21,7 +21,7 @@ frontend/coverage/
 *.tsbuildinfo
 
 # Runtime data (projects, library, exports, job results)
-data/
+/data/
 exports/
 
 # Local artefacts
