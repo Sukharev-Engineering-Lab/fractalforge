@@ -38,6 +38,14 @@ class Viewport:
 
     def grid(self, row0: int = 0, row1: int | None = None) -> tuple[np.ndarray, np.ndarray]:
         """Return (x, y) float64 coordinate arrays for rows ``row0:row1``."""
+        uu, vv = self.offsets(row0, row1)
+        return self.center_x + uu, self.center_y + vv
+
+    def offsets(self, row0: int = 0, row1: int | None = None) -> tuple[np.ndarray, np.ndarray]:
+        """Pixel-centre offsets (u, v) from the view centre (rotated), rows ``row0:row1``.
+
+        Used directly by the deep-zoom path, where the centre is kept in high precision.
+        """
         row1 = self.height if row1 is None else row1
         px = self.pixel_size
         u = (np.arange(self.width, dtype=np.float64) + 0.5 - self.width / 2) * px
@@ -47,7 +55,7 @@ class Viewport:
             a = math.radians(self.rotation)
             ca, sa = math.cos(a), math.sin(a)
             uu, vv = uu * ca - vv * sa, uu * sa + vv * ca
-        return self.center_x + uu, self.center_y + vv
+        return uu, vv
 
     def complex_grid(self, row0: int = 0, row1: int | None = None) -> np.ndarray:
         x, y = self.grid(row0, row1)

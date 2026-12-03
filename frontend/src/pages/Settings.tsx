@@ -1,6 +1,7 @@
 import { useMemo, useState, type ReactNode } from 'react';
 import { Check, Info, RefreshCw, Trash2 } from 'lucide-react';
 import FFLogo from '../components/Logo';
+import GpuSettingsPanel from '../components/gpu2d/GpuSettingsPanel';
 import { EXPORT_PRESETS, STATE_KEY, clearOwned, exportFits, ownedKeys, usedBytes } from '../components/settings/storage';
 import { Button, Chip, Field, IconButton, KeyValue, Note, NumberInput, Panel, Slider, Toggle, cn } from '../components/ui';
 import { LANGS } from '../lib/i18n';
@@ -149,6 +150,8 @@ export default function Settings() {
             </div>
             {!fits ? <div className="mt-1.5"><Note tone="warn">{t('set.exportTooBig')}</Note></div> : null}
           </Panel>
+
+          <GpuSettingsPanel />
 
           <Panel title={t('set.storage')}>
             <Row label={t('set.autosave')} hint={t('set.autosaveHint')}>

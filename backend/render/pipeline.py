@@ -117,6 +117,9 @@ def field_stats(f: Field) -> dict[str, Any]:
         s.update(value_min=float(finite.min()), value_max=float(finite.max()), value_mean=float(finite.mean()))
     if "formula" in f.meta:
         s["formula"] = f.meta["formula"]
+    if "perturbation" in f.meta:
+        s["perturbation"] = f.meta["perturbation"]
+        s["engine"] = f.meta.get("engine")
     return s
 
 
@@ -125,6 +128,18 @@ def _tile_params(p: FractalParams, width: int, height: int, r0: int, r1: int) ->
     cx, cy = vp.to_complex(width / 2, (r0 + r1) / 2)
     q = FractalParams.from_dict({**p.__dict__})
     q.center_x, q.center_y = cx, cy
+    if p.center_x_hp is not None and p.center_y_hp is not None:
+        # deep zoom: tile centre = exact hp centre + float offset (offset added in Decimal, no rounding to float)
+        import math
+        from decimal import Decimal, localcontext
+
+        v = (height / 2 - (r0 + r1) / 2) * vp.pixel_size
+        a = math.radians(p.rotation or 0.0)
+        du, dv = -v * math.sin(a), v * math.cos(a)
+        with localcontext() as ctx:
+            ctx.prec = 400
+            q.center_x_hp = str(Decimal(p.center_x_hp) + Decimal(du))
+            q.center_y_hp = str(Decimal(p.center_y_hp) + Decimal(dv))
     return q
 
 

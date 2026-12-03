@@ -1,4 +1,6 @@
 import type { ColorParams, FractalParams, FractalSpec } from '../api/types';
+import { isHp } from './hpdec';
+import { reconcileHp } from './view';
 
 export const DEFAULT_PARAMS: FractalParams = {
   fractal: 'mandelbrot',
@@ -61,6 +63,10 @@ export function sanitizeParams(p: Partial<FractalParams> | undefined | null): Fr
     if (v === undefined || v === null) continue;
     if (typeof DEFAULT_PARAMS[k] === 'number' && (typeof v !== 'number' || !Number.isFinite(v))) continue;
     (out as unknown as Record<string, unknown>)[k] = v;
+  }
+  // optional exact decimal centre (deep zoom): kept only as a valid pair that matches the float centre
+  if (isHp(p.center_x_hp) && isHp(p.center_y_hp)) {
+    return reconcileHp({ ...out, center_x_hp: p.center_x_hp.trim(), center_y_hp: p.center_y_hp.trim() });
   }
   return out;
 }

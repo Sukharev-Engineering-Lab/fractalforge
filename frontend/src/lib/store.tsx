@@ -16,9 +16,11 @@ import type {
   Bookmark, Catalog, ColorParams, FractalId, FractalParams, FractalSpec, Health, Keyframe, PaletteSpec,
   ProjectFile, SavedExperiment, SavedFormula, Stop
 } from '../api/types';
+import type { ComputeMode } from '../components/gpu2d/engine';
 import { DEFAULT_COLOR, DEFAULT_PARAMS, paramsForFamily, sanitizeColor, sanitizeParams } from './defaults';
 import { label as labelOf, translate, type Lang, type Pair } from './i18n';
 import { hexToRgb } from './palettes';
+import { reconcileHp } from './view';
 
 const STORAGE_KEY = 'fractalforge.v2';
 export const ACCENTS = ['#8B5CF6', '#22D3EE', '#34D399', '#FBBF24', '#F87171', '#60A5FA'];
@@ -51,6 +53,8 @@ export interface Settings {
   showAxes: boolean;
   exportWidth: number;
   exportHeight: number;
+  /** 2D compute mode in the Studio: auto / server CPU / browser GPU (WebGL) */
+  computeMode: ComputeMode;
 }
 export interface AnimationState { keyframes: Keyframe[]; duration: number; fps: number }
 export interface SavedFractal {
@@ -92,7 +96,8 @@ const DEFAULT_SETTINGS: Settings = {
   reducedMotion: false,
   showAxes: false,
   exportWidth: 3840,
-  exportHeight: 2160
+  exportHeight: 2160,
+  computeMode: 'auto'
 };
 
 function useFFState() {
@@ -100,7 +105,11 @@ function useFFState() {
   const [lang, setLang] = useState<Lang>((saved.lang as Lang) || 'ru');
   const [theme, setTheme] = useState<'dark' | 'light'>((saved.theme as 'dark' | 'light') || 'dark');
   const [accent, setAccent] = useState<string>((saved.accent as string) || ACCENTS[0]);
-  const [settings, setSettingsState] = useState<Settings>({ ...DEFAULT_SETTINGS, ...((saved.settings as Settings) || {}) });
+  const [settings, setSettingsState] = useState<Settings>(() => {
+    const merged = { ...DEFAULT_SETTINGS, ...((saved.settings as Settings) || {}) };
+    if (!['auto', 'cpu', 'gpu'].includes(merged.computeMode)) merged.computeMode = 'auto';
+    return merged;
+  });
 
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const [health, setHealth] = useState<Health | null>(null);
@@ -192,7 +201,9 @@ function useFFState() {
 
   const commit = useCallback((next: (s: Snapshot) => Snapshot, record: boolean) => {
     setHistory((prev) => {
-      const cur = next(prev.cur);
+      const raw = next(prev.cur);
+      // a centre set without its decimal (deep-zoom) strings invalidates them
+      const cur = raw.params === prev.cur.params ? raw : { ...raw, params: reconcileHp(raw.params) };
       if (cur.params === prev.cur.params && cur.color === prev.cur.color) return prev;
       if (!record) return { ...prev, cur };
       return { cur, past: [...prev.past, prev.cur].slice(-80), future: [] };

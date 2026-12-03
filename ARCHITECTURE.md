@@ -45,5 +45,6 @@ FastAPI (backend/api) ── валидация Pydantic, отмена при р
 |---|---|
 | React + TS + FastAPI + NumPy + Pytest | сохранено; добавлены SciPy (t-квантили), Numba (опц. JIT), Tailwind, Vitest |
 | Formula Lab = обратный подбор параметров (ТЗ 2026-10) | в OPE-002 Formula Lab = редактор пользовательских формул; подбор параметров по критериям реализован в Discovery; подбор по целевой маске не реализован |
-| ГПУ-ускорение | только 3D в браузере (WebGL); 2D — многопоточный CPU (Numba) |
+| ГПУ-ускорение | 3D в браузере (WebGL); 2D escape-time в студии — WebGL float32 по настройке «Авто / CPU / GPU» с автоматическим откатом на сервер (`frontend/src/components/gpu2d`); экспорт и исследования — CPU (Numba) |
+| Глубокий зум | Мандельброт/Жюлиа: perturbation с одной опорной орбитой и ребейзингом (`core/perturb.py`), центр — десятичные строки; см. `docs/BENCHMARKS_RENDER.md` |
 | `shared/schemas` JSON Schema | контракты — Pydantic-схемы (`/openapi.json`) и зеркальные TS-типы `frontend/src/api/types.ts` |

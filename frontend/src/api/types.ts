@@ -10,6 +10,9 @@ export interface FractalParams {
   fractal: FractalId;
   center_x: number;
   center_y: number;
+  /** exact decimal centre for deep zoom (perturbation); absent at normal zoom */
+  center_x_hp?: string | null;
+  center_y_hp?: string | null;
   span: number;
   rotation: number;
   max_iter: number;

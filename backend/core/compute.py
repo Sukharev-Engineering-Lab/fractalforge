@@ -11,12 +11,12 @@ import hashlib
 import json
 import math
 from dataclasses import asdict, dataclass, field
-from typing import Any
+from typing import Any, Optional
 
 import numpy as np
 
 from ..config import LIMITS
-from . import geometric, registry
+from . import geometric, perturb, registry
 from .cancel import NEVER, CancelToken
 from . import jit
 from .escape import escape_field
@@ -53,6 +53,9 @@ class FractalParams:
     formula_mode: str = "mandelbrot"
     formula_params: dict[str, list[float]] = field(default_factory=dict)
     smooth: bool = True
+    # exact decimal centre for deep zoom (perturbation); used when float64 cannot resolve the pixels
+    center_x_hp: Optional[str] = None
+    center_y_hp: Optional[str] = None
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> "FractalParams":
@@ -78,6 +81,16 @@ class FractalParams:
             raise ValueError("Степень p должна быть в диапазоне 1.1–16")
         if not (0 < self.points <= LIMITS.max_fern_points):
             raise ValueError("Недопустимое число точек IFS")
+        if (self.center_x_hp is None) != (self.center_y_hp is None):
+            raise ValueError("Координаты высокой точности задаются парой center_x_hp, center_y_hp")
+        if self.center_x_hp is not None:
+            perturb.parse_hp(self.center_x_hp)
+            perturb.parse_hp(str(self.center_y_hp))
+
+    def deep(self, width: int) -> bool:
+        """Use the perturbation path: hp centre given, family supported, float64 insufficient."""
+        return (self.center_x_hp is not None and self.center_y_hp is not None
+                and self.fractal in perturb.FAMILIES and not self.viewport(width, 2).precision_ok())
 
     def math_key(self, width: int, height: int) -> str:
         """Hash of everything that influences the mathematics (not colours)."""
@@ -122,13 +135,42 @@ def compute_field(p: FractalParams, width: int, height: int, token: CancelToken 
 
         def fn(g):
             mu, ins, info = formula_field(p.formula, g, p.formula_mode, p.max_iter, p.escape_radius,
-                                          complex(p.c_re, p.c_im), params, p.smooth, token)
+                                          complex(p.c_re, p.c_im), params, p.smooth, token,
+                                          engine="auto" if use_fast else "numpy")
             info_box.update(info)
             return mu, ins
 
         mu, inside = _banded(vp, fn, token)
         meta["formula"] = info_box
+        meta["engine"] = info_box.get("engine", "numpy")
         return Field(ESCAPE, mu.astype(np.float32), inside, p.max_iter, meta=meta)
+
+    if kind == "escape" and p.deep(width):
+        if p.span < perturb.MIN_SPAN:
+            raise ValueError(f"Глубина масштабирования ограничена шириной области {perturb.MIN_SPAN:g}")
+        cx_hp = perturb.parse_hp(str(p.center_x_hp))
+        cy_hp = perturb.parse_hp(str(p.center_y_hp))
+        cpar = complex(p.c_re, p.c_im)
+        ref = perturb.compute_reference(fam, cx_hp, cy_hp, p.max_iter, p.escape_radius, cpar, p.span, width, token)
+        totals: dict[str, int] = {"glitches_detected": 0, "rebased_pixels": 0, "rebases": 0}
+        info_box = {}
+        use_jit = jit.AVAILABLE and use_fast
+
+        mus, insides = [], []
+        for r0, r1 in _bands(vp):
+            token.check()
+            du, dv = vp.offsets(r0, r1)
+            mu, ins, info = perturb.perturbation_field(fam, cx_hp, cy_hp, du, dv, p.max_iter, p.escape_radius,
+                                                       p.smooth, cpar, p.span, width, token, use_jit, True, ref)
+            for k in totals:
+                totals[k] += info[k]
+            info_box = info
+            mus.append(mu)
+            insides.append(ins)
+            token.progress(r1 / vp.height)
+        meta.update(engine="perturbation" + ("+numba" if use_jit else "+numpy"), precision_ok=True,
+                    perturbation={**info_box, **totals})
+        return Field(ESCAPE, np.concatenate(mus).astype(np.float32), np.concatenate(insides), p.max_iter, meta=meta)
 
     if kind == "escape":
         # only the multi-* families have a free degree; all others are quadratic by definition

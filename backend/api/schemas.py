@@ -6,7 +6,7 @@ from __future__ import annotations
 
 from typing import Any, Literal, Optional
 
-from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator
+from pydantic import AliasChoices, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from ..config import LIMITS
 
@@ -49,6 +49,25 @@ class FractalIn(BaseModel):
     formula_mode: Literal["mandelbrot", "julia"] = "mandelbrot"
     formula_params: dict[str, list[float]] = Field(default_factory=dict)
     smooth: bool = True
+    # exact decimal centre (deep zoom / perturbation); both or neither
+    center_x_hp: Optional[str] = Field(None, max_length=1100)
+    center_y_hp: Optional[str] = Field(None, max_length=1100)
+
+    @field_validator("center_x_hp", "center_y_hp")
+    @classmethod
+    def _hp(cls, v: Optional[str]) -> Optional[str]:
+        if v is None:
+            return v
+        from ..core.perturb import parse_hp
+
+        parse_hp(v)  # ValueError -> 422
+        return v.strip()
+
+    @model_validator(mode="after")
+    def _hp_pair(self) -> "FractalIn":
+        if (self.center_x_hp is None) != (self.center_y_hp is None):
+            raise ValueError("center_x_hp и center_y_hp задаются вместе")
+        return self
 
     @field_validator("formula_params")
     @classmethod

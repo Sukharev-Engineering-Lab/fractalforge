@@ -7,15 +7,20 @@
  *   for newer parameters;
  * - while the new image is computed, the previous one is transformed with CSS
  *   (translate/scale) to follow pan and zoom instantly;
- * - wheel zoom around the cursor, drag to pan, double-click zoom, keyboard.
+ * - wheel zoom around the cursor, drag to pan, double-click zoom, keyboard;
+ * - optional browser GPU path (computeMode auto/gpu): escape-time families are
+ *   drawn by WebGL with the server formulas and palette LUT; any GPU failure
+ *   falls back to the server automatically.
  */
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 import { isAbort, renderImage } from '../api/client';
 import type { ColorParams, FractalParams, RenderStats } from '../api/types';
 import { renderRequest, useFF } from '../lib/store';
-import { panBy, planeToScreen, precisionOk, screenToPlane, zoomAt, type ViewLike } from '../lib/view';
+import { centerToScreen, DEEP_FAMILIES, hasHp, minSpanFor, panBy, planeToScreen, precisionOk, screenToPlane, zoomAt, type ViewLike } from '../lib/view';
 import { cn } from './ui';
+import type { ComputeMode } from './gpu2d/engine';
+import { useGpu2d, type GpuEngineInfo } from './gpu2d/useGpu2d';
 
 export interface CanvasHandle {
   getImageUrl: () => string | null;
@@ -39,6 +44,10 @@ interface Props {
   imageRef?: React.MutableRefObject<string | null>;
   onPointerPlane?: (pt: { x: number; y: number } | null) => void;
   onPick?: (pt: { x: number; y: number }) => void;
+  /** 2D compute engine: 'cpu' (default, server) or the browser GPU ('gpu' / 'auto'). */
+  computeMode?: ComputeMode;
+  /** engine used for the current view and why (GPU / CPU + reason) */
+  onEngine?: (info: GpuEngineInfo) => void;
 }
 
 interface Shown {
@@ -48,13 +57,21 @@ interface Shown {
   h: number;
 }
 
-const viewOf = (p: FractalParams): ViewLike => ({ center_x: p.center_x, center_y: p.center_y, span: p.span, rotation: p.rotation });
+const viewOf = (p: FractalParams): ViewLike => {
+  const v: ViewLike = { center_x: p.center_x, center_y: p.center_y, span: p.span, rotation: p.rotation };
+  if (hasHp(p)) {
+    v.center_x_hp = p.center_x_hp;
+    v.center_y_hp = p.center_y_hp;
+  }
+  return v;
+};
 
 export default function FractalCanvas({
   params, color, onView, onStats, onError, interactive = true, reportStatus = false, supersample = 1,
-  previewScale = 0.25, maxPixels = 2_400_000, className, showAxes, children, imageRef, onPointerPlane, onPick
+  previewScale = 0.25, maxPixels = 2_400_000, className, showAxes, children, imageRef, onPointerPlane, onPick,
+  computeMode = 'cpu', onEngine
 }: Props) {
-  const { setStatus, t } = useFF();
+  const { setStatus, t, notify } = useFF();
   const boxRef = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState<{ w: number; h: number }>({ w: 0, h: 0 });
   const [shown, setShown] = useState<Shown | null>(null);
@@ -88,7 +105,31 @@ export default function FractalCanvas({
 
   const key = JSON.stringify(renderRequest(params, color, fullW, fullH, supersample));
 
+  const gpu = useGpu2d({
+    mode: computeMode, params, color, width: fullW, height: fullH, supersample, lostMessage: t('gpu.lost'),
+    onFrame: (ms, info) => {
+      setError(null);
+      onError?.(null);
+      onStats?.(null, ms);
+      if (reportStatus) {
+        setStatus({ render: 'done', time: ms, progress: 1, width: fullW, height: fullH,
+          engine: t('gpu.engineGpu', { api: info.api === 'webgl1' ? 'WebGL1' : 'WebGL2' }), precisionOk: !info.lowPrecision });
+      }
+    },
+    onFail: (msg) => notify(t('gpu.failed', { why: msg }), 'warn')
+  });
+  const useGpu = gpu.active;
+  const engineSig = JSON.stringify([gpu.choice, gpu.failure, gpu.info.api]);
   useEffect(() => {
+    onEngine?.(gpu.info);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [engineSig]);
+
+  useEffect(() => {
+    if (useGpu) {
+      setBusy(false);
+      return undefined;
+    }
     if (size.w < 8 || size.h < 8) return undefined;
     const id = ++seq.current;
     const ctrl = new AbortController();
@@ -156,7 +197,7 @@ export default function FractalCanvas({
       ctrl.abort();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, size.w, size.h]);
+  }, [key, size.w, size.h, useGpu]);
 
   useEffect(() => () => {
     urls.current.forEach((u) => URL.revokeObjectURL(u));
@@ -177,7 +218,7 @@ export default function FractalCanvas({
       e.preventDefault();
       const { px, py } = local(e);
       const factor = Math.pow(1.0018, -e.deltaY * (e.deltaMode === 1 ? 33 : 1));
-      const next = zoomAt(viewOf(live.current), factor, px, py, size.w, size.h);
+      const next = zoomAt(viewOf(live.current), factor, px, py, size.w, size.h, minSpanFor(live.current.fractal));
       emit(next, false);
       if (wheelTimer.current) clearTimeout(wheelTimer.current);
       wheelTimer.current = setTimeout(() => emit(viewOf(live.current), true), 450);
@@ -223,20 +264,21 @@ export default function FractalCanvas({
   const onDoubleClick = (e: React.MouseEvent) => {
     if (!interactive || !onView) return;
     const { px, py } = local(e);
-    emit(zoomAt(viewOf(live.current), e.shiftKey ? 0.5 : 2, px, py, size.w, size.h), true);
+    emit(zoomAt(viewOf(live.current), e.shiftKey ? 0.5 : 2, px, py, size.w, size.h, minSpanFor(live.current.fractal)), true);
   };
   const onKeyDown = (e: React.KeyboardEvent) => {
     if (!interactive || !onView) return;
     const v = viewOf(live.current);
     const step = size.w * 0.08;
+    const ms = minSpanFor(live.current.fractal);
     const map: Record<string, () => ViewLike> = {
       ArrowLeft: () => panBy(v, step, 0, size.w),
       ArrowRight: () => panBy(v, -step, 0, size.w),
       ArrowUp: () => panBy(v, 0, step, size.w),
       ArrowDown: () => panBy(v, 0, -step, size.w),
-      '+': () => zoomAt(v, 1.5, size.w / 2, size.h / 2, size.w, size.h),
-      '=': () => zoomAt(v, 1.5, size.w / 2, size.h / 2, size.w, size.h),
-      '-': () => zoomAt(v, 1 / 1.5, size.w / 2, size.h / 2, size.w, size.h)
+      '+': () => zoomAt(v, 1.5, size.w / 2, size.h / 2, size.w, size.h, ms),
+      '=': () => zoomAt(v, 1.5, size.w / 2, size.h / 2, size.w, size.h, ms),
+      '-': () => zoomAt(v, 1 / 1.5, size.w / 2, size.h / 2, size.w, size.h, ms)
     };
     const fn = map[e.key];
     if (fn) {
@@ -250,7 +292,7 @@ export default function FractalCanvas({
   if (shown && size.w) {
     const cur = viewOf(params);
     const scale = shown.view.span / cur.span;
-    const c = planeToScreen(cur, shown.view.center_x, shown.view.center_y, size.w, size.h);
+    const c = centerToScreen(cur, shown.view, size.w, size.h);
     const tx = c.px - size.w / 2;
     const ty = c.py - size.h / 2;
     if (Math.abs(scale - 1) > 1e-9 || Math.abs(tx) > 0.01 || Math.abs(ty) > 0.01) {
@@ -259,6 +301,7 @@ export default function FractalCanvas({
   }
 
   const precise = precisionOk(viewOf(params), fullW);
+  const deep = !precise && hasHp(params) && DEEP_FAMILIES.includes(params.fractal);
 
   return (
     <div
@@ -279,7 +322,14 @@ export default function FractalCanvas({
       className={cn('relative h-full w-full select-none overflow-hidden bg-black outline-none', interactive && 'cursor-crosshair active:cursor-grabbing', className)}
       style={{ touchAction: 'none' }}
     >
-      {shown ? (
+      <canvas
+        key={gpu.canvasKey}
+        ref={gpu.canvasRef}
+        aria-hidden
+        className="pointer-events-none absolute inset-0 h-full w-full"
+        style={{ display: useGpu ? 'block' : 'none' }}
+      />
+      {shown && !useGpu ? (
         <img
           src={shown.url}
           alt={t('canvas.alt')}
@@ -294,9 +344,18 @@ export default function FractalCanvas({
           <Loader2 size={11} className="animate-spin" /> {t('status.rendering')}
         </div>
       ) : null}
-      {!precise ? (
+      {deep ? (
+        <div data-testid="deep-badge" title={t('deep.badgeHint')}
+          className="pointer-events-none absolute left-2 top-2 rounded-[3px] border border-ff-accent/60 bg-ff-panel/85 px-2 py-1 text-[10.5px] text-ff-ink">
+          {t('deep.badge')}
+        </div>
+      ) : !precise ? (
         <div className="pointer-events-none absolute left-2 top-2 rounded-[3px] border border-ff-warn/50 bg-ff-panel/85 px-2 py-1 text-[10.5px] text-ff-warn">
-          {t('status.precision')}
+          {DEEP_FAMILIES.includes(params.fractal) ? t('status.precision') : t('deep.precisionOther')}
+        </div>
+      ) : useGpu && gpu.choice.lowPrecision ? (
+        <div className="pointer-events-none absolute left-2 top-2 rounded-[3px] border border-ff-warn/50 bg-ff-panel/85 px-2 py-1 text-[10.5px] text-ff-warn">
+          {t('gpu.lowPrecision')}
         </div>
       ) : null}
       {error ? (
