@@ -24,7 +24,7 @@ beforeEach(() => {
   vi.stubGlobal('fetch', vi.fn(async (url: string) => {
     const body = url.includes('/api/catalog') ? CATALOG
       : url.includes('/api/health') ? { status: 'ok', engine: 'test-engine', version: '1', jit: '', jit_available: false, ffmpeg: false }
-        : url.includes('/api/library') ? [] : url.includes('/api/autosave') ? null : { detail: 'not mocked' };
+        : url.includes('/api/library') || url.includes('/api/research/studies') ? [] : url.includes('/api/autosave') ? null : { detail: 'not mocked' };
     return new Response(JSON.stringify(body), { status: url.includes('/api/render') ? 500 : 200, headers: { 'Content-Type': 'application/json' } });
   }));
 });
@@ -43,12 +43,14 @@ describe('Research page', () => {
   it('renders every tab', async () => {
     await mount(<Research />);
     expect(screen.getAllByText(/Методика и ограничения/).length).toBeGreaterThan(0);
-    for (const name of ['Изображение', 'Разрешение', 'Чувствительность', 'Сравнение', 'Валидация', /Эксперименты/]) {
+    for (const name of ['Изображение', 'Пакетный анализ', 'Сохранённые исследования', 'Разрешение', 'Чувствительность', 'Сравнение', 'Валидация', /Эксперименты/]) {
       await act(async () => {
         fireEvent.click(screen.getByRole('tab', { name }));
       });
     }
     expect(screen.getAllByText('Экспериментов пока нет').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Пакетный анализ изображений').length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Сохранённых исследований пока нет/).length).toBeGreaterThan(0);
   });
 });
 

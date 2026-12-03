@@ -1,22 +1,25 @@
 /**
  * Research Lab: reproducible box-counting measurements on fractal rasters and
  * images, studies (resolution / sensitivity / comparison), validation on
- * reference structures and saved experiments. All numbers come from the backend.
+ * reference structures, saved experiments, batch image analysis and saved
+ * studies (with comparison). All numbers come from the backend.
  */
 import { useState } from 'react';
 import { FlaskConical } from 'lucide-react';
+import BatchTab from '../components/research/BatchTab';
 import CompareTab from '../components/research/CompareTab';
 import ExperimentsTab from '../components/research/ExperimentsTab';
 import ImageTab from '../components/research/ImageTab';
 import MeasureTab from '../components/research/MeasureTab';
 import ResolutionTab from '../components/research/ResolutionTab';
 import SensitivityTab from '../components/research/SensitivityTab';
+import StudiesTab from '../components/research/StudiesTab';
 import ValidationTab from '../components/research/ValidationTab';
 import { Chip, Tabs, cn } from '../components/ui';
 import { useFF } from '../lib/store';
 
-type TabId = 'measure' | 'image' | 'resolution' | 'sensitivity' | 'compare' | 'validation' | 'experiments';
-const TABS: TabId[] = ['measure', 'image', 'resolution', 'sensitivity', 'compare', 'validation', 'experiments'];
+type TabId = 'measure' | 'image' | 'batch' | 'studies' | 'resolution' | 'sensitivity' | 'compare' | 'validation' | 'experiments';
+const TABS: TabId[] = ['measure', 'image', 'batch', 'studies', 'resolution', 'sensitivity', 'compare', 'validation', 'experiments'];
 
 export default function Research() {
   const { t, experiments, health } = useFF();
@@ -45,6 +48,8 @@ export default function Research() {
         <div key={id} className={cn('min-h-0 flex-1 flex-col', tab === id ? 'flex' : 'hidden')} role="tabpanel" aria-label={t(`research.tab.${id}`)}>
           {id === 'measure' ? <MeasureTab />
             : id === 'image' ? <ImageTab />
+              : id === 'batch' ? <BatchTab />
+                : id === 'studies' ? <StudiesTab />
               : id === 'resolution' ? <ResolutionTab />
                 : id === 'sensitivity' ? <SensitivityTab />
                   : id === 'compare' ? <CompareTab />

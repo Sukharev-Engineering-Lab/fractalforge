@@ -10,7 +10,10 @@ const PATTERNS: { re: RegExp; key: string; vars?: string[] }[] = [
   { re: /^Низкое разрешение/, key: 'research.warn.lowRes' },
   { re: /^Множество определено как/, key: 'research.warn.escapeSet' },
   { re: /^Масштаб близок к пределу точности/, key: 'research.warn.precision' },
-  { re: /^Для изображений результат/, key: 'research.warn.image' }
+  { re: /^Для изображений результат/, key: 'research.warn.image' },
+  { re: /^Разрешение ниже (\d+) px/, key: 'research.warn.belowRes', vars: ['px'] },
+  { re: /^Изолированные пиксели: ([\d.]+) %/, key: 'research.warn.isolated', vars: ['pct'] },
+  { re: /^JPEG — сжатие с потерями/, key: 'research.warn.jpeg' }
 ];
 
 export function warningKey(msg: string): { key: string; vars: Record<string, string> } | null {
