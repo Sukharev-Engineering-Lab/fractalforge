@@ -1,42 +1,52 @@
-"""HTTP API FractalForge M0–M1."""
-from io import BytesIO
-from typing import Literal
-from fastapi import FastAPI
-from fastapi.responses import Response
-from pydantic import BaseModel, Field, ConfigDict
-from .engine import escape_counts, render_png
-from .research import box_counting
+"""FractalForge HTTP application.
 
-app = FastAPI(title='FractalForge', version='0.1.0')
+Run:  python -m uvicorn backend.main:app --port 8000
+If ``frontend/dist`` exists (production build), it is served at ``/``.
+"""
+from __future__ import annotations
 
-class RenderRequest(BaseModel):
-    model_config = ConfigDict(extra='forbid')
-    model: Literal['mandelbrot', 'julia'] = 'mandelbrot'
-    width: int = Field(800, ge=32, le=1200)
-    height: int = Field(600, ge=32, le=900)
-    center_x: float = Field(-0.5, ge=-1e5, le=1e5, allow_inf_nan=False)
-    center_y: float = Field(0, ge=-1e5, le=1e5, allow_inf_nan=False)
-    span: float = Field(3.2, gt=1e-12, le=1e5, allow_inf_nan=False)
-    max_iter: int = Field(150, ge=1, le=1000)
-    c_real: float = Field(-0.7, ge=-1e3, le=1e3, allow_inf_nan=False)
-    c_imag: float = Field(0.27015, ge=-1e3, le=1e3, allow_inf_nan=False)
-    palette: Literal['ocean', 'fire', 'mono'] = 'ocean'
+import threading
+from contextlib import asynccontextmanager
+from pathlib import Path
 
-@app.get('/api/health')
-def health():
-    return {'status': 'ok', 'version': '0.1.0'}
+from fastapi import FastAPI, HTTPException
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
 
-@app.post('/api/render')
-def render(req: RenderRequest):
-    counts = escape_counts(req.model, req.width, req.height, req.center_x, req.center_y, req.span, req.max_iter, req.c_real, req.c_imag)
-    return Response(render_png(counts, req.max_iter, req.palette), media_type='image/png')
+from . import __version__
+from .api.routes import install_error_handlers, router
+from .core import jit
 
-@app.post('/api/research/box-counting')
-def analyze(req: RenderRequest):
-    counts = escape_counts(req.model, req.width, req.height, req.center_x, req.center_y, req.span, req.max_iter, req.c_real, req.c_imag)
-    mask = counts == req.max_iter
+DIST = Path(__file__).resolve().parent.parent / "frontend" / "dist"
+
+
+def _warm() -> None:
     try:
-        return box_counting(mask)
-    except ValueError as exc:
-        from fastapi import HTTPException
-        raise HTTPException(status_code=422, detail=str(exc)) from exc
+        jit.warmup()
+        import scipy.stats  # noqa: F401  (first import can be slow on Windows)
+    except Exception:  # pragma: no cover - warm-up failures only cost speed
+        pass
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    threading.Thread(target=_warm, name="ff-warmup", daemon=True).start()
+    yield
+
+
+app = FastAPI(title="FractalForge", version=__version__, lifespan=lifespan,
+              description="Fractal computation, research and visualisation API")
+app.include_router(router)
+install_error_handlers(app)
+
+if DIST.exists():
+    app.mount("/assets", StaticFiles(directory=DIST / "assets"), name="assets")
+
+    @app.get("/{path:path}", include_in_schema=False)
+    def spa(path: str) -> FileResponse:
+        if path == "api" or path.startswith("api/"):
+            raise HTTPException(status_code=404, detail="Неизвестный маршрут API")
+        target = (DIST / path).resolve()
+        if path and target.is_file() and DIST in target.parents:
+            return FileResponse(target)
+        return FileResponse(DIST / "index.html")
