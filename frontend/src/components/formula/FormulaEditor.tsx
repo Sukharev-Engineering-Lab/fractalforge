@@ -4,11 +4,14 @@
  * caret marker under it, and quick fixes (jump to error, add unknown name as a parameter).
  */
 import React from 'react';
-import { CircleAlert, CircleCheck, Loader2, LocateFixed, Plus } from 'lucide-react';
+import { CircleAlert, CircleCheck, Loader2, LocateFixed, Plus, Wand2 } from 'lucide-react';
 import type { FormulaAnalysis } from '../../api/types';
 import { useFF } from '../../lib/store';
 import { Button, cn, inputBase } from '../ui';
-import { PARAM_NAME, serverMessage, sourceIndex, tokenize, unknownVariable, type TokenKind } from './formulaText';
+import {
+  PARAM_NAME, implicitMultiplicationFix, replaceIdentifierAt, serverMessage, sourceIndex, suggestNames, tokenize, unknownFunction,
+  unknownVariable, type TokenKind
+} from './formulaText';
 
 export const MAX_FORMULA_LENGTH = 300;
 
@@ -41,6 +44,20 @@ export default function FormulaEditor({ value, onChange, analysis, checking, req
   const error = analysis && !analysis.ok ? analysis.error || '' : null;
   const errIndex = error !== null ? sourceIndex(value, analysis?.position) : null;
   const unknown = unknownVariable(error);
+  const unknownFn = unknownFunction(error);
+  // "did you mean" candidates: functions for an unknown call, names usable as values otherwise
+  const suggestions = errIndex === null
+    ? []
+    : unknownFn
+      ? suggestNames(unknownFn, vocab.functions)
+      : unknown
+        ? suggestNames(unknown, [...vocab.variables, ...vocab.constants, ...vocab.params])
+        : [];
+  const badName = unknownFn ?? unknown;
+  const fixes = suggestions
+    .map((s) => ({ name: s, text: errIndex !== null && badName ? replaceIdentifierAt(value, errIndex, badName, s) : null }))
+    .filter((f): f is { name: string; text: string } => f.text !== null);
+  const multFix = error !== null && !badName ? implicitMultiplicationFix(value, errIndex) : null;
   const tokens = tokenize(value, vocab.functions, vocab.constants, vocab.variables, vocab.params);
 
   // split tokens so that exactly the character at errIndex can be highlighted
@@ -133,7 +150,26 @@ export default function FormulaEditor({ value, onChange, analysis, checking, req
             {unknown && onAddParam && PARAM_NAME.test(unknown) && canAddParam(unknown) ? (
               <Button size="xs" variant="ghost" icon={Plus} onClick={() => onAddParam(unknown)}>{t('flab.addParamFromError', { name: unknown })}</Button>
             ) : null}
+            {multFix !== null ? (
+              <Button size="xs" variant="ghost" icon={Wand2} title={multFix} onClick={() => onChange(multFix)}>{t('flab.fixImplicitMul')}</Button>
+            ) : null}
           </div>
+          {fixes.length ? (
+            <div className="flex flex-wrap items-center gap-1 text-ff-dim" data-testid="formula-suggestions">
+              <span>{t('flab.didYouMean')}</span>
+              {fixes.map((f) => (
+                <button
+                  key={f.name}
+                  type="button"
+                  onClick={() => onChange(f.text)}
+                  title={t('flab.replaceWith', { a: badName ?? '', b: f.name })}
+                  className="rounded-[3px] border border-ff-line bg-ff-bg px-1.5 font-mono text-[11px] text-ff-cyan hover:border-ff-accent/70"
+                >
+                  {f.name}
+                </button>
+              ))}
+            </div>
+          ) : null}
         </div>
       ) : analysis?.ok ? (
         <div className="flex items-center gap-1.5 text-[11px] text-ff-ok">

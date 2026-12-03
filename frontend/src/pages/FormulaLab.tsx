@@ -4,18 +4,20 @@
  * interactive server-rendered viewport.
  *
  * All maths happens on the server: the formula is parsed into a syntax tree and
- * interpreted there (backend/formula). The browser never evaluates user input.
+ * evaluated there (backend/formula) — by a Numba kernel generated from the tree,
+ * or by the NumPy interpreter as a fallback; the status line shows which engine
+ * ran and how long it took. The browser never evaluates user input.
  * The preview keeps the last valid formula while the current text has an error.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CircleAlert, CircleCheck, Crosshair, ExternalLink, Loader2, Save, ShieldCheck, Sigma } from 'lucide-react';
+import { CircleAlert, CircleCheck, Cpu, Crosshair, ExternalLink, Loader2, Save, ShieldCheck, Sigma } from 'lucide-react';
 import { ApiError, api, isAbort } from '../api/client';
-import type { FormulaAnalysis, FormulaExample, FractalParams, RenderStats, SavedFormula } from '../api/types';
+import type { FormulaAnalysis, FractalParams, RenderStats, SavedFormula } from '../api/types';
 import FractalCanvas from '../components/FractalCanvas';
 import FormulaEditor, { MAX_FORMULA_LENGTH } from '../components/formula/FormulaEditor';
-import { AnalysisView, FormulaLibrary, FormulaReference, ParamsEditor, type FormulaParamMap } from '../components/formula/FormulaPanels';
-import { FALLBACK_RESERVED, MAX_PARAMS, paramNameError, suggestView } from '../components/formula/formulaText';
+import { AnalysisView, FormulaLibrary, FormulaReference, ParamsEditor, type FormulaParamMap, type RichExample } from '../components/formula/FormulaPanels';
+import { FALLBACK_RESERVED, MAX_PARAMS, engineLabel, paramNameError, suggestView } from '../components/formula/formulaText';
 import { Button, Chip, EmptyState, Field, NumberInput, SectionTitle, Select, Tabs, cn } from '../components/ui';
 import { DEFAULT_PARAMS } from '../lib/defaults';
 import { useFF } from '../lib/store';
@@ -24,6 +26,9 @@ import { formatComplex, formatZoom, type ViewLike } from '../lib/view';
 type Mode = 'mandelbrot' | 'julia';
 type Tab = 'settings' | 'library' | 'reference';
 interface Applied { formula: string; params: FormulaParamMap }
+/** Engine fields that backend/formula adds to the render statistics (``stats.formula``). */
+interface FormulaRunInfo { engine?: string; engine_reason?: string; compile_ms?: number }
+interface LabStats { ms: number; inside: number; cached: boolean; engine: string | null; reason: string | null; compileMs: number | null }
 
 const FALLBACK_FUNCTIONS = ['abs', 'arg', 'conj', 'cos', 'cosh', 'exp', 'im', 'log', 'pow', 're', 'recip', 'sin', 'sinh', 'sqrt', 'tan', 'tanh'];
 const FALLBACK_CONSTANTS = ['i', 'pi', 'e'];
@@ -66,7 +71,7 @@ export default function FormulaLab() {
   const [checking, setChecking] = useState(true);
   const [requestError, setRequestError] = useState<string | null>(null);
   const [applied, setApplied] = useState<Applied | null>(null);
-  const [stats, setStats] = useState<{ ms: number; inside: number; cached: boolean } | null>(null);
+  const [stats, setStats] = useState<LabStats | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const paramsKey = JSON.stringify(fparams);
 
@@ -137,7 +142,15 @@ export default function FormulaLab() {
   }, [applied, mode, cRe, cIm, maxIter, escape, view]);
 
   const onStats = useCallback((s: RenderStats | null, ms: number) => {
-    setStats({ ms: s?.compute_ms ?? ms, inside: (s?.inside_fraction ?? 0) * 100, cached: !!s?.cached });
+    const run = (s?.formula ?? {}) as FormulaRunInfo;
+    setStats({
+      ms: s?.compute_ms ?? ms,
+      inside: (s?.inside_fraction ?? 0) * 100,
+      cached: !!s?.cached,
+      engine: run.engine ?? null,
+      reason: run.engine_reason ?? null,
+      compileMs: typeof run.compile_ms === 'number' ? run.compile_ms : null
+    });
   }, []);
 
   // ---------------------------------------------------------------- actions
@@ -146,7 +159,9 @@ export default function FormulaLab() {
     setExampleId(null);
   };
 
-  const loadExample = (e: FormulaExample) => {
+  const examples = (catalog?.formula.examples ?? null) as RichExample[] | null;
+
+  const loadExample = (e: RichExample) => {
     setFormula(e.formula);
     setMode(e.mode);
     setFparams(toParamMap(e.params));
@@ -158,7 +173,7 @@ export default function FormulaLab() {
       setCIm(DEFAULT_JULIA_C[1]);
     }
     setEscape(e.escape_radius ?? 4);
-    setView(suggestView(e.mode, e.id));
+    setView(suggestView(e.mode, e.id, e.view));
     setExampleId(e.id);
     setName(label(e.name));
     notify(t('flab.loaded', { name: label(e.name) }), 'info');
@@ -225,7 +240,7 @@ export default function FormulaLab() {
     navigate('/studio');
   };
 
-  const resetView = () => setView(suggestView(mode, exampleId ?? undefined));
+  const resetView = () => setView(suggestView(mode, exampleId ?? undefined, examples?.find((x) => x.id === exampleId)?.view));
 
   const insertText = (text: string, caretBack = 0) => {
     const el = textareaRef.current;
@@ -289,9 +304,20 @@ export default function FormulaLab() {
         </Button>
         <div className="ml-auto flex shrink-0 items-center gap-2 pl-2">
           {statusChip}
+          {stats && applied && engineLabel(stats.engine) ? (
+            <Chip
+              tone={stats.engine === 'numba' ? 'ok' : 'neutral'}
+              title={stats.engine === 'numba' ? t('flab.engineJitHint') : stats.reason ? t('flab.engineFallbackHint', { reason: stats.reason }) : t('flab.engineNumpyHint')}
+            >
+              <Cpu size={10} /> {engineLabel(stats.engine)}
+            </Chip>
+          ) : null}
           {stats && applied ? (
-            <span className="hidden font-mono text-[10px] text-ff-mute md:inline">
-              {stats.cached ? t('flab.statsCached') : t('flab.stats', { ms: Math.round(stats.ms), inside: stats.inside.toFixed(1) })}
+            <span className="hidden font-mono text-[10px] text-ff-mute md:inline" data-testid="formula-stats">
+              {stats.cached
+                ? t('flab.statsCached')
+                : t('flab.stats', { ms: Math.round(stats.ms), inside: stats.inside.toFixed(1) }) +
+                  (stats.compileMs !== null ? t('flab.statsCompile', { ms: Math.round(stats.compileMs) }) : '')}
             </span>
           ) : null}
           <span className="hidden items-center gap-1 font-mono text-[10px] text-ff-mute lg:flex" title={t('flab.sandboxHint')}>
@@ -402,7 +428,7 @@ export default function FormulaLab() {
               </div>
             ) : tab === 'library' ? (
               <FormulaLibrary
-                examples={catalog ? catalog.formula.examples : null}
+                examples={examples}
                 saved={formulas}
                 onExample={loadExample}
                 onSaved={loadSaved}

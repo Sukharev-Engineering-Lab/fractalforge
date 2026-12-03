@@ -110,3 +110,24 @@ def test_formula_through_compute_field():
     f = compute_field(p, 80, 60)
     assert f.meta["formula"]["canonical"] == "z^2 + a*conj(z) + c"
     assert 0 < f.inside.mean() < 1
+
+
+def test_example_library_is_valid_documented_and_non_degenerate():
+    from backend.formula import EXAMPLES
+
+    assert len(EXAMPLES) >= 15
+    ids = [e["id"] for e in EXAMPLES]
+    assert len(ids) == len(set(ids))
+    families = {e["family"] for e in EXAMPLES}
+    assert {"classic", "parametric", "rational", "newton", "exotic"} <= families
+    for e in EXAMPLES:
+        assert len(e["name"]) == 2 and len(e["description"]) == 2 and all(e["description"])
+        params = {k: complex(*v) for k, v in e["params"].items()}
+        info = analyze(e["formula"], params)
+        assert info["ok"] and not info["unused_params"], e["id"]
+        v = e["view"]
+        g = Viewport(v["center_x"], v["center_y"], v["span"], 48, 36).complex_grid()
+        c = complex(*e["c"]) if "c" in e else 0j
+        mu, inside, _ = formula_field(e["formula"], g, e["mode"], 120, e.get("escape_radius", 4.0), c, params)
+        out = mu[~inside]
+        assert inside.mean() < 0.999 and out.size and np.nanstd(out) > 0.5, e["id"]

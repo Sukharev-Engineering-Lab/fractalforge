@@ -171,7 +171,128 @@ const EXAMPLE_VIEWS: Record<string, ViewLike> = {
   cosh: { center_x: 0, center_y: 0, span: 7 }
 };
 
-export function suggestView(mode: 'mandelbrot' | 'julia', exampleId?: string): ViewLike {
+export function suggestView(mode: 'mandelbrot' | 'julia', exampleId?: string, view?: ExampleDoc['view'] | null): ViewLike {
+  if (view && [view.center_x, view.center_y, view.span].every(Number.isFinite) && view.span > 0) {
+    return { center_x: view.center_x, center_y: view.center_y, span: view.span, rotation: 0 };
+  }
   if (exampleId && EXAMPLE_VIEWS[exampleId]) return { ...EXAMPLE_VIEWS[exampleId], rotation: 0 };
   return mode === 'julia' ? { center_x: 0, center_y: 0, span: 3.6, rotation: 0 } : { center_x: -0.5, center_y: 0, span: 4, rotation: 0 };
+}
+
+// ------------------------------------------------------------------ diagnostics: suggestions and quick fixes
+
+/** Name of the unknown function in a server error, if that is the error. */
+export function unknownFunction(msg: string | undefined | null): string | null {
+  const m = msg ? /^Неизвестная функция «(.+)»$/.exec(msg) : null;
+  return m ? m[1] : null;
+}
+
+/** Optimal-string-alignment (Damerau–Levenshtein) distance: insert, delete, substitute, swap neighbours. */
+export function editDistance(a: string, b: string): number {
+  const n = a.length;
+  const m = b.length;
+  const d: number[][] = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: m + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
+  for (let i = 1; i <= n; i += 1) {
+    for (let j = 1; j <= m; j += 1) {
+      const cost = a[i - 1] === b[j - 1] ? 0 : 1;
+      d[i][j] = Math.min(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost);
+      if (i > 1 && j > 1 && a[i - 1] === b[j - 2] && a[i - 2] === b[j - 1]) d[i][j] = Math.min(d[i][j], d[i - 2][j - 2] + 1);
+    }
+  }
+  return d[n][m];
+}
+
+/** Common spellings from other tools mapped to the formula language. */
+const ALIASES: Record<string, string> = {
+  ln: 'log', sine: 'sin', cosine: 'cos', tg: 'tan', sh: 'sinh', ch: 'cosh', th: 'tanh',
+  real: 're', imag: 'im', angle: 'arg', phase: 'arg', modulus: 'abs', mod: 'abs', conjugate: 'conj', power: 'pow',
+  inv: 'recip', reciprocal: 'recip', j: 'i', z0: 'z', zn: 'z'
+};
+
+/**
+ * Up to `max` known names close to an unknown identifier: aliases first, then names
+ * within edit distance 1 (2 for names of 5+ letters) or sharing a 3-letter prefix.
+ */
+export function suggestNames(name: string, candidates: string[], max = 3): string[] {
+  const n = name.toLowerCase();
+  const pool = Array.from(new Set(candidates.map((c) => c.toLowerCase()))).filter((c) => c !== n);
+  const scored: { c: string; s: number }[] = [];
+  const alias = ALIASES[n];
+  if (alias && pool.includes(alias)) scored.push({ c: alias, s: -1 });
+  const limit = n.length >= 5 ? 2 : 1;
+  for (const c of pool) {
+    if (c === alias) continue;
+    const d = editDistance(n, c);
+    if (d <= limit) scored.push({ c, s: d });
+    else if (n.length >= 3 && c.length >= 3 && (c.startsWith(n.slice(0, 3)) || n.startsWith(c))) scored.push({ c, s: 3 });
+  }
+  scored.sort((a, b) => a.s - b.s || a.c.length - b.c.length || a.c.localeCompare(b.c));
+  return scored.slice(0, max).map((x) => x.c);
+}
+
+/** Replace the identifier that starts at `index` in `src` (case-insensitive match of `name`). */
+export function replaceIdentifierAt(src: string, index: number, name: string, replacement: string): string | null {
+  if (index < 0 || index > src.length) return null;
+  if (src.slice(index, index + name.length).toLowerCase() !== name.toLowerCase()) return null;
+  const after = src[index + name.length];
+  if (after !== undefined && /[A-Za-z0-9_]/.test(after)) return null;
+  return src.slice(0, index) + replacement + src.slice(index + name.length);
+}
+
+/**
+ * Quick fix for implicit multiplication (``2z``, ``(z+1)(z-1)``, ``2sin(z)``): if the error
+ * points at a name, a number or "(" directly after a number, a name or ")", insert "*".
+ * Returns the fixed text or null when the pattern does not apply.
+ */
+export function implicitMultiplicationFix(src: string, index: number | null): string | null {
+  if (index === null || index <= 0 || index >= src.length) return null;
+  const cur = src[index];
+  if (!/[A-Za-z_(0-9.]/.test(cur)) return null;
+  let k = index - 1;
+  while (k >= 0 && /\s/.test(src[k])) k -= 1;
+  if (k < 0) return null;
+  const prev = src[k];
+  const spaced = k < index - 1;
+  const ok = /[0-9.)]/.test(prev) || (/[A-Za-z_]/.test(prev) && (spaced || !/[0-9.]/.test(cur)));
+  return ok ? `${src.slice(0, k + 1)}*${src.slice(k + 1)}` : null;
+}
+
+/** Engine label for the status line (`numba` → "JIT", anything else → "NumPy"). */
+export function engineLabel(engine: string | null | undefined): 'JIT' | 'NumPy' | null {
+  if (!engine) return null;
+  return engine === 'numba' ? 'JIT' : 'NumPy';
+}
+
+// ------------------------------------------------------------------ library
+
+/** Optional documentation fields that the server adds to library examples. */
+export interface ExampleDoc {
+  family?: string;
+  description?: [string, string];
+  view?: { center_x: number; center_y: number; span: number };
+}
+
+export const FAMILY_ORDER = ['classic', 'parametric', 'rational', 'newton', 'exotic'];
+
+/** Group examples by family, in a fixed order; unknown families go last, original order kept inside groups. */
+export function groupExamples<T extends { family?: string }>(examples: T[]): { family: string; items: T[] }[] {
+  const groups = new Map<string, T[]>();
+  for (const e of examples) {
+    const f = e.family || 'other';
+    if (!groups.has(f)) groups.set(f, []);
+    groups.get(f)!.push(e);
+  }
+  const rank = (f: string) => {
+    const i = FAMILY_ORDER.indexOf(f);
+    return i < 0 ? FAMILY_ORDER.length : i;
+  };
+  return Array.from(groups, ([family, items]) => ({ family, items })).sort((a, b) => rank(a.family) - rank(b.family));
+}
+
+/** Case-insensitive filter over id, formula and both names/descriptions. */
+export function filterExamples<T extends { id: string; formula: string; name: [string, string] } & ExampleDoc>(examples: T[], query: string): T[] {
+  const q = query.trim().toLowerCase();
+  if (!q) return examples;
+  return examples.filter((e) =>
+    [e.id, e.formula, ...e.name, ...(e.description || [])].some((s) => s.toLowerCase().includes(q)));
 }

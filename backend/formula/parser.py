@@ -97,7 +97,8 @@ def normalize(src: str) -> str:
     return s.strip()
 
 
-_NUM = re.compile(r"(\d+\.\d*|\.\d+|\d+)([eE][+-]?\d+)?")
+# ASCII only: Python's \d would also accept e.g. Arabic-Indic digits, which the UI does not highlight
+_NUM = re.compile(r"(\d+\.\d*|\.\d+|\d+)([eE][+-]?\d+)?", re.ASCII)
 _NAME = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
 
 

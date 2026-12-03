@@ -1,12 +1,15 @@
 """Vectorised evaluation of parsed formulas over NumPy complex arrays."""
 from __future__ import annotations
 
+import logging
 from typing import Callable, Mapping
 
 import numpy as np
 
 from ..core.cancel import NEVER, CancelToken
 from .parser import Binary, Call, FormulaError, Node, Num, Unary, Var, collect, degree_in_z, parse, to_text
+
+_log = logging.getLogger("fractalforge.formula")
 
 Env = Mapping[str, np.ndarray | complex]
 Compiled = Callable[[Env], np.ndarray | complex]
@@ -109,8 +112,14 @@ def analyze(src: str, params: Mapping[str, complex] | None = None) -> dict:
 def formula_field(src: str, grid: np.ndarray, mode: str = "mandelbrot", max_iter: int = 200,
                   escape_radius: float = 4.0, c_param: complex = 0j,
                   params: Mapping[str, complex] | None = None, smooth: bool = True,
-                  token: CancelToken = NEVER) -> tuple[np.ndarray, np.ndarray, dict]:
-    """Iterate ``z <- f(z, c)`` on a grid. Returns (mu, inside, info)."""
+                  token: CancelToken = NEVER, engine: str = "numpy") -> tuple[np.ndarray, np.ndarray, dict]:
+    """Iterate ``z <- f(z, c)`` on a grid. Returns (mu, inside, info).
+
+    ``engine``: ``"numpy"`` — the reference interpreter below; ``"auto"`` — the
+    Numba kernel compiled from the AST (:mod:`.compiler`) with a logged fallback to
+    the interpreter; ``"numba"`` — the kernel or an exception (used by tests).
+    ``info["engine"]`` reports what was used.
+    """
     if mode not in ("mandelbrot", "julia"):
         raise FormulaError("Режим формулы должен быть mandelbrot или julia")
     params = {k: complex(v) for k, v in (params or {}).items()}
@@ -119,6 +128,24 @@ def formula_field(src: str, grid: np.ndarray, mode: str = "mandelbrot", max_iter
     f = compile_node(node)
     deg = info["degree"]
     degree = deg if (deg is not None and deg > 1) else None
+    info["smooth_degree"] = degree
+
+    if engine in ("auto", "numba"):
+        from . import compiler
+
+        try:
+            mu, inside, jinfo = compiler.evaluate(node, grid, mode, max_iter, escape_radius, complex(c_param),
+                                                  params, degree if smooth else None)
+            info.update(jinfo, engine="numba")
+            return mu, inside, info
+        except Exception as exc:
+            if engine == "numba":
+                raise
+            reason = f"{type(exc).__name__}: {exc}"[:300]
+            if compiler.AVAILABLE:
+                _log.warning("formula JIT not used (%s); falling back to the NumPy interpreter", reason)
+            info["engine_reason"] = reason
+    info["engine"] = "numpy"
 
     shape = grid.shape
     pix = grid.astype(np.complex128).ravel()
@@ -162,5 +189,4 @@ def formula_field(src: str, grid: np.ndarray, mode: str = "mandelbrot", max_iter
                 token.check()
     inside = np.zeros(pix.size, dtype=bool)
     inside[idx] = True
-    info["smooth_degree"] = degree
     return mu.reshape(shape), inside.reshape(shape), info
