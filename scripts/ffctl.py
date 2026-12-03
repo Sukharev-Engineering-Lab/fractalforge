@@ -89,8 +89,9 @@ def health(port: int, timeout: float = 1.0) -> dict | None:
 
 def alive(pid: int) -> bool:
     if WIN:
-        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH"], capture_output=True, text=True).stdout
-        return str(pid) in out
+        # tasklist prints in the OEM code page: compare bytes, never decode
+        out = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"], capture_output=True).stdout or b""
+        return f'"{pid}"'.encode() in out
     try:
         os.kill(pid, 0)
         return True
