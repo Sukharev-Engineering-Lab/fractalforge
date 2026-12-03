@@ -286,3 +286,18 @@ def test_api_discover_job(client):
     j = _wait(client, job["id"])
     assert j["status"] == "completed", j
     assert j["result"]["ranking"][0]["family"] == "julia"
+
+
+def test_no_false_ambiguity_for_single_basin():
+    t = julia_mask(complex(-1.0, 0.0), 96)
+    r = run_inverse(t, VIEW, BASE, ["julia"], "multilevel", 600, 42, 48, top_k=5, baseline=False)
+    assert r["ambiguity"] is None or "Зеркальная" not in r["ambiguity"]
+
+
+def test_mirror_ambiguity_on_symmetric_target():
+    # union of the rabbit and its mirror image is symmetric: c and c̄ fit equally well
+    a = julia_mask(complex(-0.123, 0.745), 96)
+    t = a | a[::-1, :]
+    r = run_inverse(t, VIEW, BASE, ["julia"], "multilevel", 900, 42, 48, top_k=4, baseline=False)
+    ims = sorted(round(c["free"]["c_im"], 2) for c in r["candidates"][:2])
+    assert r["ambiguity"] is not None and ims[0] == -ims[1]

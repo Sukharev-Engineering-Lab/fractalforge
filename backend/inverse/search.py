@@ -290,14 +290,24 @@ def run_inverse(target: np.ndarray, view: dict[str, float], base: dict[str, Any]
         for c in cands:
             c["ambiguous_with"] = [d["rank"] for d in cands if d is not c and d["loss"] <= thr and c["loss"] <= thr
                                    and np.count_nonzero(d["_inside"] ^ c["_inside"]) / d["_inside"].size < 0.02]
-        similar = [c for c in cands[1:] if c["loss"] <= thr]
+        def far(c: dict[str, Any]) -> bool:
+            """Genuinely different parameters (not the same basin found twice)."""
+            if c["family"] != b["family"]:
+                return True
+            box = boxes.get(c["family"]) or Box(c["family"])
+            ub = box.unit(tuple(b["free"][n] for n in box.names))
+            uc = box.unit(tuple(c["free"][n] for n in box.names))
+            return float(np.linalg.norm(ub - uc)) > 0.05
+
+        similar = [c for c in cands[1:] if c["loss"] <= thr and far(c)]
         if similar:
             ambiguity = ("Несколько наборов параметров дают практически одинаковую структуру "
                          f"(кандидаты {', '.join(str(c['rank']) for c in [b] + similar)}); "
                          "по одной маске их различить нельзя.")
-            if any(c["family"] == b["family"] and "c_im" in c["free"]
-                   and abs(c["free"]["c_im"] + b["free"]["c_im"]) < 0.02 * max(1.0, abs(b["free"]["c_im"]))
-                   and abs(c["free"]["c_re"] - b["free"]["c_re"]) < 0.02 for c in similar):
+            if abs(b["free"].get("c_im", 0.0)) > 0.01 and any(
+                    c["family"] == b["family"] and "c_im" in c["free"]
+                    and abs(c["free"]["c_im"] + b["free"]["c_im"]) < 0.02 * max(1.0, abs(b["free"]["c_im"]))
+                    and abs(c["free"]["c_re"] - b["free"]["c_re"]) < 0.02 for c in similar):
                 ambiguity += " Зеркальная пара c и c̄: множества Жюлиа симметричны относительно вещественной оси."
     for c in cands:
         c.pop("_inside", None)
