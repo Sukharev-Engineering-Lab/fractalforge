@@ -14,6 +14,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import __version__
+from .api import extra_routers
 from .api.routes import install_error_handlers, router
 from .core import jit
 
@@ -37,6 +38,8 @@ async def lifespan(_: FastAPI):
 app = FastAPI(title="FractalForge", version=__version__, lifespan=lifespan,
               description="Fractal computation, research and visualisation API")
 app.include_router(router)
+for _extra in extra_routers():  # backend/api/routes_*.py — subsystem routers
+    app.include_router(_extra)
 install_error_handlers(app)
 
 if DIST.exists():
